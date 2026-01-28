@@ -116,7 +116,8 @@ class ConfigManager:
             'last_window_size': AppConstants.WINDOW_SIZE,
             'theme': 'dark',
             'auto_copy_uuid': True,
-            'show_notifications': True
+            'show_notifications': True,
+            'scale_factor': 1.0
         }
         self.config = self.load_config()
     
@@ -291,6 +292,12 @@ class InconsistenciaApp(ctk.CTk):
         self.scale_factor = min(scale_x, scale_y)
         self.scale_factor = max(self.scale_factor, 0.7)  # Mínimo 70% para evitar elementos muito pequenos
 
+        # Aplicar escala personalizada do usuário
+        user_scale = self.config_manager.config.get('scale_factor', 1.0)
+        self.scale_factor *= user_scale
+        self.scale_factor = max(self.scale_factor, 0.5)  # Mínimo absoluto 50%
+        self.scale_factor = min(self.scale_factor, 2.0)  # Máximo absoluto 200%
+
         # Usar 80% da tela para melhor adaptação
         width = int(screen_width * 0.8)
         height = int(screen_height * 0.8)
@@ -406,21 +413,42 @@ class InconsistenciaApp(ctk.CTk):
         header_frame = ctk.CTkFrame(parent, fg_color="transparent")
         header_frame.pack(fill="x", pady=(0, 30))
 
+        # Usar grid para posicionar título à esquerda e botão à direita
+        header_frame.grid_columnconfigure(0, weight=1)
+        header_frame.grid_columnconfigure(1, weight=0)
+
+        title_container = ctk.CTkFrame(header_frame, fg_color="transparent")
+        title_container.grid(row=0, column=0, sticky="w")
+
         title_label = ctk.CTkLabel(
-            header_frame,
+            title_container,
             text=f"{AppConstants.TITLE}",
             font=self._get_scaled_font("Segoe UI", 42, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY
         )
-        title_label.pack()
+        title_label.pack(anchor="w")
 
         self.subtitle_label = ctk.CTkLabel(
-            header_frame,
+            title_container,
             text="Carregue um arquivo Excel para começar",
             font=self._get_scaled_font("Segoe UI", 14),
             text_color=ModernTheme.TEXT_SECONDARY
         )
-        self.subtitle_label.pack(pady=(5, 0))
+        self.subtitle_label.pack(anchor="w", pady=(5, 0))
+
+        # Botão de configurações no canto superior direito
+        settings_button = ctk.CTkButton(
+            header_frame,
+            text="⚙️",
+            command=self._open_settings,
+            fg_color=ModernTheme.SECONDARY,
+            hover_color=ModernTheme.SECONDARY_HOVER,
+            font=self._get_scaled_font("Segoe UI", 16),
+            height=self._get_scaled_size(35),
+            width=self._get_scaled_size(35),
+            corner_radius=8
+        )
+        settings_button.grid(row=0, column=1, sticky="e", padx=(10, 0))
 
     def _create_file_section(self, parent) -> None:
         file_section = ctk.CTkFrame(parent, fg_color=ModernTheme.SURFACE, corner_radius=12)
@@ -1005,6 +1033,101 @@ class InconsistenciaApp(ctk.CTk):
 
     def _apply_saved_config(self) -> None:
         pass
+
+    def _open_settings(self) -> None:
+        """Abre a janela de configurações"""
+        settings_window = ctk.CTkToplevel(self)
+        settings_window.title("Configurações")
+        settings_window.geometry("400x300")
+        settings_window.configure(fg_color=ModernTheme.SURFACE)
+        settings_window.resizable(False, False)
+        settings_window.transient(self)
+        settings_window.grab_set()
+        settings_window.update_idletasks()
+
+        # Centralizar na janela principal
+        parent_x = self.winfo_x()
+        parent_y = self.winfo_y()
+        parent_width = self.winfo_width()
+        parent_height = self.winfo_height()
+
+        x = parent_x + (parent_width // 2) - (400 // 2)
+        y = parent_y + (parent_height // 2) - (300 // 2)
+        settings_window.geometry(f"400x300+{x}+{y}")
+        settings_window.lift()
+        settings_window.focus()
+
+        # Título
+        ctk.CTkLabel(
+            settings_window,
+            text="⚙️ Configurações",
+            font=("Segoe UI", 18, "bold"),
+            text_color=ModernTheme.TEXT_PRIMARY
+        ).pack(pady=(20, 15))
+
+        # Frame para configurações
+        settings_frame = ctk.CTkFrame(settings_window, fg_color="transparent")
+        settings_frame.pack(fill="both", expand=True, padx=20, pady=(0, 20))
+
+        # Controle de escala
+        scale_label = ctk.CTkLabel(
+            settings_frame,
+            text="Escala da Interface:",
+            font=("Segoe UI", 14, "bold"),
+            text_color=ModernTheme.TEXT_PRIMARY,
+            anchor="w"
+        )
+        scale_label.pack(fill="x", pady=(0, 10))
+
+        # Slider para escala
+        current_scale = self.config_manager.config.get('scale_factor', 1.0)
+        scale_var = ctk.DoubleVar(value=current_scale)
+
+        scale_value_label = ctk.CTkLabel(
+            settings_frame,
+            text=f"{current_scale:.1f}x",
+            font=("Segoe UI", 12),
+            text_color=ModernTheme.TEXT_SECONDARY
+        )
+        scale_value_label.pack(pady=(0, 10))
+
+        scale_slider = ctk.CTkSlider(
+            settings_frame,
+            from_=0.5,
+            to=2.0,
+            number_of_steps=15,
+            variable=scale_var,
+            command=lambda v: self._on_scale_change(scale_var, scale_value_label)
+        )
+        scale_slider.pack(fill="x", pady=(0, 10))
+
+        # Botão salvar
+        save_button = ctk.CTkButton(
+            settings_frame,
+            text="💾 Salvar e Reiniciar",
+            command=lambda: self._save_scale(scale_var.get(), settings_window),
+            fg_color=ModernTheme.SUCCESS,
+            hover_color=ModernTheme.SUCCESS_HOVER,
+            font=("Segoe UI", 14, "bold"),
+            height=40
+        )
+        save_button.pack(pady=(10, 0))
+
+    def _on_scale_change(self, scale_var, label) -> None:
+        """Atualiza o label quando o slider muda"""
+        value = scale_var.get()
+        label.configure(text=f"{value:.1f}x")
+
+    def _save_scale(self, new_scale: float, window) -> None:
+        """Salva a nova escala e reinicia a aplicação"""
+        self.config_manager.config['scale_factor'] = new_scale
+        self.config_manager.save_config()
+        window.destroy()
+
+        MessageManager.show_message(
+            self, MessageType.INFO, "Configuração Salva",
+            "A escala foi salva. Reinicie a aplicação para aplicar as mudanças."
+        )
 
     def _show_recent_files(self) -> None:
         recent_files = self.config_manager.config.get('recent_files', [])
