@@ -541,6 +541,9 @@ class InconsistenciaApp(ctk.CTk):
 
     def _on_ficha_button_click(self, tipo: str, btn_struct: dict) -> None:
         """Callback ao clicar em um card de tipo de ficha"""
+        # Fechar dropdown se estiver aberto
+        self._close_dropdown()
+
         self.tipo_ficha_selecionado = tipo
 
         # 1. Resetar visual de TODOS os botões (exceto os marcados em verde)
@@ -765,6 +768,19 @@ class InconsistenciaApp(ctk.CTk):
         )
         self.filter_button.pack()
 
+    def _close_dropdown(self) -> None:
+        """Fecha o dropdown se estiver aberto"""
+        if self.dropdown_window is not None:
+            try:
+                self.dropdown_window.destroy()
+            except:
+                pass
+            self.dropdown_window = None
+            # Unbind scroll events from main window
+            self.unbind("<MouseWheel>")
+            self.unbind("<Button-4>")
+            self.unbind("<Button-5>")
+
     def _toggle_filter_dropdown(self) -> None:
         """Abre ou fecha o menu dropdown personalizado"""
         if self.dropdown_window is not None:
@@ -782,36 +798,41 @@ class InconsistenciaApp(ctk.CTk):
         root_y = self.btn_select_filter.winfo_rooty()
         btn_height = self.btn_select_filter.winfo_height()
         btn_width = self.btn_select_filter.winfo_width()
-        
+
         screen_height = self.winfo_screenheight()
         dropdown_y = root_y + btn_height + 5
-        
+
         desired_height = 300
         space_below = screen_height - dropdown_y - 20
         final_height = min(desired_height, space_below)
-        
+
         if final_height < 100: final_height = 100
-        
+
         self.dropdown_window = ctk.CTkToplevel(self)
         self.dropdown_window.wm_overrideredirect(True)
         self.dropdown_window.geometry(f"{btn_width}x{final_height}+{root_x}+{dropdown_y}")
         self.dropdown_window.lift()
         self.dropdown_window.attributes('-topmost', True)
-        
+
+        # Bind scroll events to the main window to close dropdown when scrolling outside
+        self.bind("<MouseWheel>", lambda e: self._close_dropdown())
+        self.bind("<Button-4>", lambda e: self._close_dropdown())
+        self.bind("<Button-5>", lambda e: self._close_dropdown())
+
         scroll_frame = ctk.CTkScrollableFrame(
-            self.dropdown_window, 
+            self.dropdown_window,
             fg_color=ModernTheme.SURFACE_LIGHT,
             corner_radius=8
         )
         scroll_frame.pack(fill="both", expand=True)
-        
+
         for visual_name in self._inconsistencias_visiveis:
             clean_name = visual_name.replace("\n", " ")
             is_selected = (clean_name == self.filtro_temp_selecionado)
-            
+
             btn_color = ModernTheme.PRIMARY if is_selected else "transparent"
             text_color = ModernTheme.TEXT_PRIMARY if is_selected else ModernTheme.TEXT_SECONDARY
-            
+
             btn = ctk.CTkButton(
                 scroll_frame,
                 text=visual_name,
