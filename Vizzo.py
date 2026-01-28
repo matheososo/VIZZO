@@ -276,12 +276,51 @@ class InconsistenciaApp(ctk.CTk):
                 self.iconbitmap(AppConstants.ICON_PATH)
             except Exception as e:
                 logging.warning(f"Não foi possível carregar o ícone: {e}")
-        
+
         self.title(f"{AppConstants.TITLE}")
-        
-        window_size = self.config_manager.config.get('last_window_size', AppConstants.WINDOW_SIZE)
-        self.geometry(window_size)
-        
+
+        # Calcular tamanho dinâmico da janela baseado no tamanho da tela
+        screen_width = self.winfo_screenwidth()
+        screen_height = self.winfo_screenheight()
+
+        # Calcular fator de escala baseado na resolução da tela (referência: 1920x1080)
+        base_width = 1920
+        base_height = 1080
+        scale_x = screen_width / base_width
+        scale_y = screen_height / base_height
+        self.scale_factor = min(scale_x, scale_y)
+        self.scale_factor = max(self.scale_factor, 0.7)  # Mínimo 70% para evitar elementos muito pequenos
+
+        # Usar 80% da tela para melhor adaptação
+        width = int(screen_width * 0.8)
+        height = int(screen_height * 0.8)
+
+        # Limitar tamanho máximo para evitar janelas muito grandes
+        max_width = 1400
+        max_height = 900
+        width = min(width, max_width)
+        height = min(height, max_height)
+
+        # Garantir tamanho mínimo
+        width = max(width, AppConstants.MIN_SIZE[0])
+        height = max(height, AppConstants.MIN_SIZE[1])
+
+        # Centralizar a janela na tela
+        x = (screen_width - width) // 2
+        y = (screen_height - height) // 2
+
+        # Verificar se há um tamanho salvo personalizado
+        last_size = self.config_manager.config.get('last_window_size')
+        if last_size and last_size != AppConstants.WINDOW_SIZE:
+            # Usar tamanho salvo se for personalizado
+            self.geometry(last_size)
+        else:
+            # Usar tamanho calculado dinamicamente
+            self.geometry(f"{width}x{height}+{x}+{y}")
+            # Salvar o tamanho calculado para futuras execuções
+            self.config_manager.config['last_window_size'] = f"{width}x{height}+{x}+{y}"
+            self.config_manager.save_config()
+
         self.minsize(*AppConstants.MIN_SIZE)
         self.resizable(True, True)
         self.configure(fg_color=ModernTheme.BACKGROUND)
@@ -304,6 +343,19 @@ class InconsistenciaApp(ctk.CTk):
         self.dropdown_window: Optional[ctk.CTkToplevel] = None
 
         self.MARKER = "➡ "
+
+    def _get_scaled_font(self, font_family: str, base_size: int, style: str = "") -> tuple:
+        """Retorna uma tupla de fonte escalada baseada no scale_factor"""
+        scaled_size = int(base_size * self.scale_factor)
+        scaled_size = max(scaled_size, 8)  # Tamanho mínimo de 8px
+        if style:
+            return (font_family, scaled_size, style)
+        return (font_family, scaled_size)
+
+    def _get_scaled_size(self, base_size: int) -> int:
+        """Retorna um tamanho escalado baseado no scale_factor"""
+        scaled_size = int(base_size * self.scale_factor)
+        return max(scaled_size, 20)  # Tamanho mínimo de 20px
 
     def _create_widgets(self) -> None:
         """Cria os widgets com organização para o estado inicial centralizado"""
@@ -353,19 +405,19 @@ class InconsistenciaApp(ctk.CTk):
     def _create_header(self, parent) -> None:
         header_frame = ctk.CTkFrame(parent, fg_color="transparent")
         header_frame.pack(fill="x", pady=(0, 30))
-        
+
         title_label = ctk.CTkLabel(
             header_frame,
             text=f"{AppConstants.TITLE}",
-            font=("Segoe UI", 42, "bold"),
+            font=self._get_scaled_font("Segoe UI", 42, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY
         )
         title_label.pack()
-        
+
         self.subtitle_label = ctk.CTkLabel(
             header_frame,
             text="Carregue um arquivo Excel para começar",
-            font=("Segoe UI", 14),
+            font=self._get_scaled_font("Segoe UI", 14),
             text_color=ModernTheme.TEXT_SECONDARY
         )
         self.subtitle_label.pack(pady=(5, 0))
@@ -373,76 +425,76 @@ class InconsistenciaApp(ctk.CTk):
     def _create_file_section(self, parent) -> None:
         file_section = ctk.CTkFrame(parent, fg_color=ModernTheme.SURFACE, corner_radius=12)
         file_section.pack(fill="x", pady=(0, 20))
-        
+
         section_header = ctk.CTkFrame(file_section, fg_color="transparent")
         section_header.pack(fill="x", padx=20, pady=(20, 10))
-        
+
         section_title = ctk.CTkLabel(
             section_header,
             text="📁 Gerenciamento de Arquivo",
-            font=("Segoe UI", 16, "bold"),
+            font=self._get_scaled_font("Segoe UI", 16, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY,
             anchor="w"
         )
         section_title.pack(side="left")
-        
+
         self.recent_files_button = ctk.CTkButton(
             section_header,
             text="📋 Recentes",
             command=self._show_recent_files,
             fg_color=ModernTheme.ACCENT,
             hover_color=ModernTheme.ACCENT_HOVER,
-            font=("Segoe UI", 12, "bold"),
-            height=30,
-            width=100,
+            font=self._get_scaled_font("Segoe UI", 12, "bold"),
+            height=self._get_scaled_size(30),
+            width=self._get_scaled_size(100),
             corner_radius=6
         )
         self.recent_files_button.pack(side="right")
-        
+
         button_frame = ctk.CTkFrame(file_section, fg_color="transparent")
         button_frame.pack(fill="x", padx=20, pady=(0, 20))
-        
+
         self.load_button = ctk.CTkButton(
             button_frame,
             text="📂 Carregar Arquivo",
             command=self._load_file_async,
             fg_color=ModernTheme.PRIMARY,
             hover_color=ModernTheme.PRIMARY_HOVER,
-            font=("Segoe UI", 14, "bold"),
-            height=40,
+            font=self._get_scaled_font("Segoe UI", 14, "bold"),
+            height=self._get_scaled_size(40),
             corner_radius=8
         )
         self.load_button.pack(side="left", padx=(0, 10))
-        
+
         self.reload_button = ctk.CTkButton(
             button_frame,
             text="🔄 Recarregar",
             command=self._reload_file_async,
             fg_color=ModernTheme.WARNING,
             hover_color=ModernTheme.WARNING_HOVER,
-            font=("Segoe UI", 14, "bold"),
-            height=40,
+            font=self._get_scaled_font("Segoe UI", 14, "bold"),
+            height=self._get_scaled_size(40),
             corner_radius=8,
             state="disabled"
         )
         self.reload_button.pack(side="left", padx=(0, 10))
-        
+
         self.progress_bar = ctk.CTkProgressBar(
             button_frame,
-            width=200,
-            height=10,
+            width=self._get_scaled_size(200),
+            height=self._get_scaled_size(10),
             progress_color=ModernTheme.PRIMARY
         )
         self.progress_bar.pack(side="left", padx=(10, 0))
         self.progress_bar.pack_forget()
-        
+
         self.file_status = ctk.CTkFrame(button_frame, fg_color=ModernTheme.SURFACE_LIGHT, corner_radius=8)
         self.file_status.pack(side="right", fill="x", expand=True, padx=(10, 0))
-        
+
         self.file_label = ctk.CTkLabel(
             self.file_status,
             text="Nenhum arquivo carregado",
-            font=("Segoe UI", 12),
+            font=self._get_scaled_font("Segoe UI", 12),
             text_color=ModernTheme.TEXT_SECONDARY
         )
         self.file_label.pack(padx=15, pady=10)
@@ -552,16 +604,16 @@ class InconsistenciaApp(ctk.CTk):
             icon_label = ctk.CTkLabel(
                 card_frame,
                 text=icon,
-                font=("Segoe UI", 32), # Ícone grande
+                font=self._get_scaled_font("Segoe UI", 32), # Ícone grande
                 text_color=ModernTheme.TEXT_SECONDARY
             )
             icon_label.pack(pady=(10, 0), padx=5)
-            
+
             # --- TEXTO PEQUENO ---
             text_label = ctk.CTkLabel(
                 card_frame,
                 text=formatted_name,
-                font=("Segoe UI", 12, "bold"),
+                font=self._get_scaled_font("Segoe UI", 12, "bold"),
                 text_color=ModernTheme.TEXT_SECONDARY
             )
             text_label.pack(pady=(2, 10), padx=5)
@@ -598,63 +650,63 @@ class InconsistenciaApp(ctk.CTk):
     def _create_filter_section(self, parent) -> None:
         filter_section = ctk.CTkFrame(parent, fg_color=ModernTheme.SURFACE, corner_radius=12)
         filter_section.pack(fill="x", pady=(0, 20))
-        
+
         section_header = ctk.CTkFrame(filter_section, fg_color="transparent")
         section_header.pack(fill="x", padx=20, pady=(20, 15))
-        
+
         section_title = ctk.CTkLabel(
             section_header,
             text="🔍 Filtros",
-            font=("Segoe UI", 16, "bold"),
+            font=self._get_scaled_font("Segoe UI", 16, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY,
             anchor="w"
         )
         section_title.pack(side="left")
-        
+
         self.clear_filter_button = ctk.CTkButton(
             section_header,
             text="🗑️ Limpar",
             command=self._clear_filters,
             fg_color=ModernTheme.SECONDARY,
             hover_color=ModernTheme.SECONDARY_HOVER,
-            font=("Segoe UI", 12, "bold"),
-            height=30,
-            width=80,
+            font=self._get_scaled_font("Segoe UI", 12, "bold"),
+            height=self._get_scaled_size(30),
+            width=self._get_scaled_size(80),
             corner_radius=6
         )
         self.clear_filter_button.pack(side="right")
-        
+
         filter_grid = ctk.CTkFrame(filter_section, fg_color="transparent")
         filter_grid.pack(fill="x", padx=20, pady=(0, 20))
-        
+
         filter_grid.grid_columnconfigure(0, weight=1)
-        
+
         self.ficha_frame = ctk.CTkFrame(filter_grid, fg_color="transparent")
         self.ficha_frame.grid(row=0, column=0, sticky="ew", padx=(0, 0), pady=(0, 15))
-        
+
         ctk.CTkLabel(
             self.ficha_frame,
             text="Tipo de Ficha:",
-            font=("Segoe UI", 12, "bold"),
+            font=self._get_scaled_font("Segoe UI", 12, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY,
             anchor="w"
         ).pack(fill="x", pady=(0, 5))
-        
+
         self.ficha_buttons_frame = ctk.CTkFrame(self.ficha_frame, fg_color="transparent")
         self.ficha_buttons_frame.pack(fill="x", pady=(0, 5))
         self.ficha_buttons = []
-        
+
         inconsist_frame = ctk.CTkFrame(filter_grid, fg_color="transparent")
         inconsist_frame.grid(row=1, column=0, sticky="ew", padx=(0, 0))
-        
+
         ctk.CTkLabel(
             inconsist_frame,
             text="Filtro de Inconsistência:",
-            font=("Segoe UI", 12, "bold"),
+            font=self._get_scaled_font("Segoe UI", 12, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY,
             anchor="w"
         ).pack(fill="x", pady=(0, 5))
-        
+
         # Botão Dropdown Personalizado
         self.btn_select_filter = ctk.CTkButton(
             inconsist_frame,
@@ -662,26 +714,26 @@ class InconsistenciaApp(ctk.CTk):
             command=self._toggle_filter_dropdown,
             fg_color=ModernTheme.ACCENT,
             hover_color=ModernTheme.ACCENT_HOVER,
-            font=("Segoe UI", 12),
-            height=35,
+            font=self._get_scaled_font("Segoe UI", 12),
+            height=self._get_scaled_size(35),
             anchor="w",
             corner_radius=8
         )
         self.btn_select_filter.pack(fill="x", expand=True)
-        
+
         apply_frame = ctk.CTkFrame(filter_section, fg_color="transparent")
         apply_frame.pack(fill="x", padx=20, pady=(0, 20))
-        
+
         self.filter_button = ctk.CTkButton(
             apply_frame,
             text="Aplicar Filtro",
             command=self.apply_filter,
             fg_color=ModernTheme.WARNING,
             hover_color=ModernTheme.WARNING_HOVER,
-            font=("Segoe UI", 14, "bold"),
-            height=40,
+            font=self._get_scaled_font("Segoe UI", 14, "bold"),
+            height=self._get_scaled_size(40),
             corner_radius=8,
-            width=200
+            width=self._get_scaled_size(200)
         )
         self.filter_button.pack()
 
@@ -769,61 +821,61 @@ class InconsistenciaApp(ctk.CTk):
     def _create_content_section(self, parent) -> None:
         content_section = ctk.CTkFrame(parent, fg_color=ModernTheme.SURFACE, corner_radius=12)
         content_section.pack(side="left", fill="both", expand=True, padx=(0, 10))
-        
+
         content_header = ctk.CTkFrame(content_section, fg_color="transparent")
         content_header.pack(fill="x", padx=20, pady=(20, 15))
-        
+
         section_title = ctk.CTkLabel(
             content_header,
             text="📋 Detalhes",
-            font=("Segoe UI", 16, "bold"),
+            font=self._get_scaled_font("Segoe UI", 16, "bold"),
             text_color=ModernTheme.TEXT_PRIMARY,
             anchor="w"
         )
         section_title.pack(side="left")
-        
+
         action_frame = ctk.CTkFrame(content_header, fg_color="transparent")
         action_frame.pack(side="right")
-        
+
         self.export_button = ctk.CTkButton(
             action_frame,
             text="📤 Exportar",
             command=self._export_current_view,
             fg_color=ModernTheme.ACCENT,
             hover_color=ModernTheme.ACCENT_HOVER,
-            font=("Segoe UI", 12, "bold"),
-            height=35,
+            font=self._get_scaled_font("Segoe UI", 12, "bold"),
+            height=self._get_scaled_size(35),
             corner_radius=6,
-            width=100
+            width=self._get_scaled_size(100)
         )
         self.export_button.pack(side="left", padx=(0, 10))
-        
+
         self.copy_button = ctk.CTkButton(
             action_frame,
             text="📋 Copiar UUID",
             command=self.copy_uuid,
             fg_color=ModernTheme.SUCCESS,
             hover_color=ModernTheme.SUCCESS_HOVER,
-            font=("Segoe UI", 12, "bold"),
-            height=35,
+            font=self._get_scaled_font("Segoe UI", 12, "bold"),
+            height=self._get_scaled_size(35),
             corner_radius=6,
-            width=120
+            width=self._get_scaled_size(120)
         )
         self.copy_button.pack(side="left")
-        
+
         text_container = ctk.CTkFrame(content_section, fg_color="transparent")
         text_container.pack(fill="both", expand=True, padx=20, pady=(0, 20))
-        
+
         self.info_box = ctk.CTkTextbox(
             text_container,
             wrap="word",
-            font=("Consolas", 13),
+            font=self._get_scaled_font("Consolas", 13),
             fg_color=ModernTheme.SURFACE_LIGHT,
             text_color=ModernTheme.TEXT_PRIMARY,
             border_color=ModernTheme.BORDER,
             border_width=1,
             corner_radius=8,
-            height=300
+            height=self._get_scaled_size(300)
         )
         self.info_box.pack(fill="both", expand=True)
         self.info_box.bind("<MouseWheel>", self._on_textbox_scroll)
@@ -917,11 +969,11 @@ class InconsistenciaApp(ctk.CTk):
     def _create_footer(self, parent) -> None:
         footer = ctk.CTkFrame(parent, fg_color="transparent")
         footer.pack(fill="x")
-        
+
         shortcuts_label = ctk.CTkLabel(
             footer,
             text="💡 Atalhos: Ctrl+O (Abrir) | Ctrl+R (Recarregar) | ←/→ (Navegar) | Ctrl+E (Exportar)",
-            font=("Segoe UI", 10),
+            font=self._get_scaled_font("Segoe UI", 10),
             text_color=ModernTheme.TEXT_SECONDARY
         )
         shortcuts_label.pack()
