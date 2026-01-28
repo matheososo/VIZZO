@@ -297,7 +297,12 @@ class InconsistenciaApp(ctk.CTk):
         self._inconsistencias_originais: List[str] = []
         self._loading = False
         self.tipo_ficha_selecionado: Optional[str] = None
-        self.filtro_temp_selecionado: Optional[str] = None
+        self.tipos_ficha_marcados: set = set()  # Para os botões verdes (double-click)
+
+        # Variáveis do Dropdown Personalizado
+        self.filtro_temp_selecionado: str = "(nenhum filtro)"
+        self.dropdown_window: Optional[ctk.CTkToplevel] = None
+
         self.MARKER = "➡ "
 
     def _create_widgets(self) -> None:
@@ -308,35 +313,25 @@ class InconsistenciaApp(ctk.CTk):
         self.scroll_container.pack(fill="both", expand=True, padx=20, pady=20)
         
         # 1. Container Inicial (Topo: Cabeçalho + Arquivo)
-        # Inicialmente usamos expand=True para centralizar verticalmente
         self.top_wrapper = ctk.CTkFrame(self.scroll_container, fg_color="transparent")
         self.top_wrapper.pack(fill="x", expand=True)
         
-        # Dentro do top_wrapper, criamos o cabeçalho e a seção de arquivo
         self._create_header(self.top_wrapper)
         self._create_file_section(self.top_wrapper)
         
-        # 2. Wrappers para o restante do conteúdo (inicialmente ocultos - não usamos .pack())
-        
-        # Wrapper para Filtros
+        # 2. Wrappers para o restante do conteúdo (inicialmente ocultos)
         self.filters_wrapper = ctk.CTkFrame(self.scroll_container, fg_color="transparent")
         self._create_filter_section(self.filters_wrapper)
         
-        # Wrapper para Detalhes e Navegação
         self.details_wrapper = ctk.CTkFrame(self.scroll_container, fg_color="transparent")
         
-        # Recriando a estrutura interna de Detalhes/Navegação
         content_nav_container = ctk.CTkFrame(self.details_wrapper, fg_color="transparent")
         content_nav_container.pack(fill="both", expand=True, pady=(0, 20))
         self._create_content_section(content_nav_container)
         self._create_navigation_section(content_nav_container)
         
-        # Wrapper para Rodapé
         self.footer_wrapper = ctk.CTkFrame(self.scroll_container, fg_color="transparent")
         self._create_footer(self.footer_wrapper)
-        
-        # Nota: filters_wrapper, details_wrapper e footer_wrapper não foram 'packed' ainda.
-        # Eles só aparecerão quando chamarmos _animate_interface_reveal()
 
     def _animate_interface_reveal(self) -> None:
         """Realiza a animação de transição para a interface completa"""
@@ -350,17 +345,9 @@ class InconsistenciaApp(ctk.CTk):
         
         # 2. Exibir sequencialmente os outros componentes (efeito cascata)
         delay = 100
-        
-        # Exibir Filtros
         self.after(delay, lambda: self.filters_wrapper.pack(fill="x", pady=(0, 20)))
-        
-        # Exibir Detalhes
         self.after(delay * 2, lambda: self.details_wrapper.pack(fill="both", expand=True))
-        
-        # Exibir Rodapé
         self.after(delay * 3, lambda: self.footer_wrapper.pack(fill="x"))
-        
-        # Reativar scroll para o topo se necessário
         self.after(delay * 4, lambda: self.scroll_container._parent_canvas.yview_moveto(0))
 
     def _create_header(self, parent) -> None:
@@ -472,14 +459,54 @@ class InconsistenciaApp(ctk.CTk):
         elif "consumo alimentar" in tipo_lower: return "🍎"
         else: return "📄"
 
-    def _on_ficha_button_click(self, tipo: str, button: ctk.CTkButton) -> None:
+    def _on_ficha_button_click(self, tipo: str, btn_struct: dict) -> None:
+        """Callback ao clicar em um card de tipo de ficha"""
         self.tipo_ficha_selecionado = tipo
-        for btn in self.ficha_buttons:
-            btn.configure(fg_color=ModernTheme.SURFACE_LIGHT, text_color=ModernTheme.TEXT_SECONDARY)
-        button.configure(fg_color=ModernTheme.PRIMARY, text_color=ModernTheme.TEXT_PRIMARY)
+
+        # 1. Resetar visual de TODOS os botões (exceto os marcados em verde)
+        for item in self.ficha_buttons:
+            if item["tipo"] in self.tipos_ficha_marcados:
+                # Manter o verde se for um dos marcados
+                item["frame"].configure(fg_color=ModernTheme.SUCCESS)
+                item["icon"].configure(text_color=ModernTheme.TEXT_PRIMARY)
+                item["text"].configure(text_color=ModernTheme.TEXT_PRIMARY)
+            else:
+                item["frame"].configure(fg_color=ModernTheme.SURFACE_LIGHT)
+                item["icon"].configure(text_color=ModernTheme.TEXT_SECONDARY)
+                item["text"].configure(text_color=ModernTheme.TEXT_SECONDARY)
+
+        # 2. Destacar o botão CLICADO com azul (ou verde se for um dos marcados)
+        if tipo in self.tipos_ficha_marcados:
+            btn_struct["frame"].configure(fg_color=ModernTheme.SUCCESS)
+        else:
+            btn_struct["frame"].configure(fg_color=ModernTheme.PRIMARY)
+        btn_struct["icon"].configure(text_color=ModernTheme.TEXT_PRIMARY)
+        btn_struct["text"].configure(text_color=ModernTheme.TEXT_PRIMARY)
+
         self.select_ficha(tipo)
 
+    def _on_ficha_button_double_click(self, tipo: str, btn_struct: dict) -> None:
+        """Callback ao dar double-click em um card de tipo de ficha"""
+        if tipo in self.tipos_ficha_marcados:
+            # Se já está marcado, desmarcar (remover verde)
+            self.tipos_ficha_marcados.remove(tipo)
+        else:
+            # Marcar com verde
+            self.tipos_ficha_marcados.add(tipo)
+
+        # Aplicar a seleção atual novamente
+        if self.tipo_ficha_selecionado:
+            self._on_ficha_button_click(self.tipo_ficha_selecionado, self._get_button_struct(self.tipo_ficha_selecionado))
+
+    def _get_button_struct(self, tipo: str) -> dict:
+        """Retorna o struct do botão para o tipo especificado"""
+        for item in self.ficha_buttons:
+            if item["tipo"] == tipo:
+                return item
+        return None
+
     def _create_ficha_buttons(self, tipos: List[str]) -> None:
+        """Cria cards personalizados para seleção de tipo de ficha"""
         if hasattr(self, 'ficha_buttons_frame'):
             self.ficha_buttons_frame.destroy()
         
@@ -487,16 +514,10 @@ class InconsistenciaApp(ctk.CTk):
         self.ficha_buttons_frame.pack(fill="x", pady=(0, 5))
         
         self.ficha_buttons = []
-        num_buttons = len(tipos)
-        min_button_size = 80
-        max_button_size = 120
         
         self.ficha_buttons_frame.update()
         available_width = self.ficha_buttons_frame.winfo_width()
         if available_width <= 1: available_width = 600
-        
-        calculated_size = (available_width - (num_buttons * 10)) // num_buttons if num_buttons > 0 else max_button_size
-        button_size = max(min_button_size, min(max_button_size, calculated_size))
         
         for tipo in tipos:
             icon = self._get_icon_for_ficha_type(tipo)
@@ -518,23 +539,63 @@ class InconsistenciaApp(ctk.CTk):
             if current_line: lines.append(" ".join(current_line))
             formatted_name = "\n".join(lines)
             
-            button = ctk.CTkButton(
+            # --- CRIAÇÃO DO CARD (FRAME) ---
+            card_frame = ctk.CTkFrame(
                 self.ficha_buttons_frame,
-                text=f"{icon}\n{formatted_name}",
                 fg_color=ModernTheme.SURFACE_LIGHT,
-                hover_color=ModernTheme.PRIMARY_HOVER,
-                text_color=ModernTheme.TEXT_SECONDARY,
-                font=("Segoe UI", 13),
-                height=button_size,
-                width=button_size,
-                corner_radius=8
+                corner_radius=8,
+                cursor="hand2"
             )
-            button.pack(side="left", padx=5, pady=5, expand=True, fill="both")
-            self.ficha_buttons.append(button)
-            button.configure(command=lambda t=tipo, b=button: self._on_ficha_button_click(t, b))
+            card_frame.pack(side="left", padx=5, pady=5, expand=True, fill="both")
+            
+            # --- ÍCONE GRANDE ---
+            icon_label = ctk.CTkLabel(
+                card_frame,
+                text=icon,
+                font=("Segoe UI", 32), # Ícone grande
+                text_color=ModernTheme.TEXT_SECONDARY
+            )
+            icon_label.pack(pady=(10, 0), padx=5)
+            
+            # --- TEXTO PEQUENO ---
+            text_label = ctk.CTkLabel(
+                card_frame,
+                text=formatted_name,
+                font=("Segoe UI", 12, "bold"),
+                text_color=ModernTheme.TEXT_SECONDARY
+            )
+            text_label.pack(pady=(2, 10), padx=5)
+            
+            btn_struct = {
+                "frame": card_frame,
+                "icon": icon_label,
+                "text": text_label,
+                "tipo": tipo
+            }
+            self.ficha_buttons.append(btn_struct)
+            
+            # --- EVENTOS ---
+            def on_click(e, t=tipo, s=btn_struct):
+                self._on_ficha_button_click(t, s)
+
+            def on_double_click(e, t=tipo, s=btn_struct):
+                self._on_ficha_button_double_click(t, s)
+
+            def on_enter(e, s=btn_struct):
+                if self.tipo_ficha_selecionado != s["tipo"] and s["tipo"] not in self.tipos_ficha_marcados:
+                    s["frame"].configure(fg_color=ModernTheme.PRIMARY_HOVER)
+
+            def on_leave(e, s=btn_struct):
+                if self.tipo_ficha_selecionado != s["tipo"] and s["tipo"] not in self.tipos_ficha_marcados:
+                    s["frame"].configure(fg_color=ModernTheme.SURFACE_LIGHT)
+
+            for widget in [card_frame, icon_label, text_label]:
+                widget.bind("<Button-1>", on_click)
+                widget.bind("<Double-Button-1>", on_double_click)
+                widget.bind("<Enter>", on_enter)
+                widget.bind("<Leave>", on_leave)
 
     def _create_filter_section(self, parent) -> None:
-        # Nota: Agora 'parent' é self.filters_wrapper
         filter_section = ctk.CTkFrame(parent, fg_color=ModernTheme.SURFACE, corner_radius=12)
         filter_section.pack(fill="x", pady=(0, 20))
         
@@ -567,8 +628,6 @@ class InconsistenciaApp(ctk.CTk):
         filter_grid.pack(fill="x", padx=20, pady=(0, 20))
         
         filter_grid.grid_columnconfigure(0, weight=1)
-        filter_grid.grid_rowconfigure(0, weight=1)
-        filter_grid.grid_rowconfigure(1, weight=1)
         
         self.ficha_frame = ctk.CTkFrame(filter_grid, fg_color="transparent")
         self.ficha_frame.grid(row=0, column=0, sticky="ew", padx=(0, 0), pady=(0, 15))
@@ -581,7 +640,6 @@ class InconsistenciaApp(ctk.CTk):
             anchor="w"
         ).pack(fill="x", pady=(0, 5))
         
-        # O frame de botões será recriado quando o arquivo carregar, mas precisa existir
         self.ficha_buttons_frame = ctk.CTkFrame(self.ficha_frame, fg_color="transparent")
         self.ficha_buttons_frame.pack(fill="x", pady=(0, 5))
         self.ficha_buttons = []
@@ -597,33 +655,19 @@ class InconsistenciaApp(ctk.CTk):
             anchor="w"
         ).pack(fill="x", pady=(0, 5))
         
-        self.inconsistencia_menu = ctk.CTkOptionMenu(
+        # Botão Dropdown Personalizado
+        self.btn_select_filter = ctk.CTkButton(
             inconsist_frame,
-            values=["(nenhum filtro)"],
+            text="(nenhum filtro) ▼",
+            command=self._toggle_filter_dropdown,
             fg_color=ModernTheme.ACCENT,
-            button_color=ModernTheme.ACCENT_HOVER,
-            text_color=ModernTheme.TEXT_PRIMARY,
-            dropdown_fg_color=ModernTheme.SURFACE_LIGHT,
-            dropdown_text_color=ModernTheme.TEXT_PRIMARY,
-            dropdown_hover_color=ModernTheme.ACCENT_HOVER,
+            hover_color=ModernTheme.ACCENT_HOVER,
             font=("Segoe UI", 12),
             height=35,
-            width=200,
-            corner_radius=8,
-            dynamic_resizing=False,
-            command=self._on_filter_selected
+            anchor="w",
+            corner_radius=8
         )
-        try:
-            dropdown_menu = self.inconsistencia_menu._dropdown_menu
-            if dropdown_menu:
-                dropdown_menu.configure(max_height=400)
-                if hasattr(dropdown_menu, '_scrollbar'):
-                    dropdown_menu._scrollbar.configure(width=12)
-        except Exception as e:
-            logging.debug(f"Não foi possível configurar scroll do dropdown: {e}")
-        
-        self.inconsistencia_menu.pack(fill="x", expand=True)
-        self.inconsistencia_menu.set("(nenhum filtro)")
+        self.btn_select_filter.pack(fill="x", expand=True)
         
         apply_frame = ctk.CTkFrame(filter_section, fg_color="transparent")
         apply_frame.pack(fill="x", padx=20, pady=(0, 20))
@@ -641,32 +685,86 @@ class InconsistenciaApp(ctk.CTk):
         )
         self.filter_button.pack()
 
-    def _on_filter_selected(self, value: str) -> None:
-        clean_filtro_visivel = value.removeprefix("✓ ").removeprefix("● ").removeprefix(self.MARKER)
-        filtro_selecionado = clean_filtro_visivel
-        
-        if hasattr(self, '_inconsistencias_map') and clean_filtro_visivel in self._inconsistencias_map:
-            filtro_selecionado = self._inconsistencias_map[clean_filtro_visivel]
-        
-        self.filtro_temp_selecionado = filtro_selecionado
+    def _toggle_filter_dropdown(self) -> None:
+        """Abre ou fecha o menu dropdown personalizado"""
+        if self.dropdown_window is not None:
+            try:
+                self.dropdown_window.destroy()
+            except:
+                pass
+            self.dropdown_window = None
+            return
 
-    def _update_filter_visuals(self) -> None:
-        if not hasattr(self, '_inconsistencias_visiveis'): return
+        if not hasattr(self, '_inconsistencias_visiveis') or not self._inconsistencias_visiveis:
+            return
 
-        marked_visual_list = []
-        selection_marker = "➡ "
-        button_text = "(nenhum filtro)"
+        root_x = self.btn_select_filter.winfo_rootx()
+        root_y = self.btn_select_filter.winfo_rooty()
+        btn_height = self.btn_select_filter.winfo_height()
+        btn_width = self.btn_select_filter.winfo_width()
         
-        for original_name, visual_name in zip(self._inconsistencias_originais, self._inconsistencias_visiveis):
-            visual_name_clean = visual_name.replace("\n", " ")
-            if original_name == self.filtro_atual:
-                marked_visual_list.append(f"{selection_marker}{visual_name_clean}")
-                button_text = visual_name_clean
-            else:
-                marked_visual_list.append(visual_name_clean)
+        screen_height = self.winfo_screenheight()
+        dropdown_y = root_y + btn_height + 5
         
-        self.inconsistencia_menu.configure(values=marked_visual_list)
-        self.inconsistencia_menu.set(button_text)
+        desired_height = 300
+        space_below = screen_height - dropdown_y - 20
+        final_height = min(desired_height, space_below)
+        
+        if final_height < 100: final_height = 100
+        
+        self.dropdown_window = ctk.CTkToplevel(self)
+        self.dropdown_window.wm_overrideredirect(True)
+        self.dropdown_window.geometry(f"{btn_width}x{final_height}+{root_x}+{dropdown_y}")
+        self.dropdown_window.lift()
+        self.dropdown_window.attributes('-topmost', True)
+        
+        scroll_frame = ctk.CTkScrollableFrame(
+            self.dropdown_window, 
+            fg_color=ModernTheme.SURFACE_LIGHT,
+            corner_radius=8
+        )
+        scroll_frame.pack(fill="both", expand=True)
+        
+        for visual_name in self._inconsistencias_visiveis:
+            clean_name = visual_name.replace("\n", " ")
+            is_selected = (clean_name == self.filtro_temp_selecionado)
+            
+            btn_color = ModernTheme.PRIMARY if is_selected else "transparent"
+            text_color = ModernTheme.TEXT_PRIMARY if is_selected else ModernTheme.TEXT_SECONDARY
+            
+            btn = ctk.CTkButton(
+                scroll_frame,
+                text=visual_name,
+                anchor="w",
+                fg_color=btn_color,
+                text_color=text_color,
+                hover_color=ModernTheme.PRIMARY_HOVER,
+                height=30,
+                font=("Segoe UI", 12),
+                command=lambda v=clean_name: self._select_filter_option(v)
+            )
+            btn.pack(fill="x", pady=1)
+
+    def _select_filter_option(self, visual_name: str) -> None:
+        """Callback ao selecionar um item do dropdown"""
+        self.filtro_temp_selecionado = visual_name
+        
+        btn_width = self.btn_select_filter.winfo_width()
+        
+        if btn_width > 1:
+            max_chars = int((btn_width - 50) / 6.0)
+        else:
+            max_chars = 200 
+
+        display_text = visual_name
+        if len(display_text) > max_chars:
+            display_text = display_text[:max_chars-3] + "..."
+            
+        self.btn_select_filter.configure(text=f"{display_text} ▼")
+        
+        if self.dropdown_window:
+            self.dropdown_window.destroy()
+            self.dropdown_window = None
 
     def _create_content_section(self, parent) -> None:
         content_section = ctk.CTkFrame(parent, fg_color=ModernTheme.SURFACE, corner_radius=12)
@@ -724,7 +822,8 @@ class InconsistenciaApp(ctk.CTk):
             text_color=ModernTheme.TEXT_PRIMARY,
             border_color=ModernTheme.BORDER,
             border_width=1,
-            corner_radius=8
+            corner_radius=8,
+            height=300
         )
         self.info_box.pack(fill="both", expand=True)
         self.info_box.bind("<MouseWheel>", self._on_textbox_scroll)
@@ -842,7 +941,6 @@ class InconsistenciaApp(ctk.CTk):
         textbox_widget = self.info_box
         try:
             if event.num == 5 or event.delta < 0:
-                textbox_widget.see("end")
                 textbox_widget.yview_scroll(3, "units")
             elif event.num == 4 or event.delta > 0:
                 textbox_widget.yview_scroll(-3, "units")
@@ -915,8 +1013,12 @@ class InconsistenciaApp(ctk.CTk):
 
     def _clear_filters(self) -> None:
         self.filtro_atual = None
-        self.inconsistencia_menu.set("(nenhum filtro)")
-        self._update_filter_visuals()
+        self.filtro_temp_selecionado = "(nenhum filtro)"
+        
+        # Atualiza o botão personalizado
+        if hasattr(self, 'btn_select_filter'):
+            self.btn_select_filter.configure(text="(nenhum filtro) ▼")
+        
         tipo_atual = self.tipo_ficha_selecionado
         if tipo_atual and tipo_atual != "Escolha o tipo de ficha":
             self.select_ficha(tipo_atual)
@@ -1088,12 +1190,13 @@ class InconsistenciaApp(ctk.CTk):
         
         tipos_ficha = list(self.data_dict.keys())
         self._create_ficha_buttons(tipos_ficha)
-        
-        if tipos_ficha:
-            self.ficha_buttons[0].configure(fg_color=ModernTheme.PRIMARY, text_color=ModernTheme.TEXT_PRIMARY)
-            self.select_ficha(tipos_ficha[0])
-        
-        self.inconsistencia_menu.set("(nenhum filtro)")
+        self.tipo_ficha_selecionado = None
+        self.tipos_ficha_marcados.clear()
+
+        # Reset do botão de filtro (CORREÇÃO DO ERRO AQUI)
+        self.filtro_temp_selecionado = "(nenhum filtro)"
+        if hasattr(self, 'btn_select_filter'):
+            self.btn_select_filter.configure(text="(nenhum filtro) ▼")
         
         file_name = Path(self.current_file_path).name
         self.file_label.configure(text=f"✅ {file_name}", text_color=ModernTheme.SUCCESS)
@@ -1104,7 +1207,6 @@ class InconsistenciaApp(ctk.CTk):
         success_message = f"✅ Arquivo carregado com sucesso! ({self.total_geral} fichas)"
         self._finish_loading(True, success_message)
         
-        # Chama a função para animar/revelar a interface se ainda não foi revelada
         if not self.interface_expanded:
             self._animate_interface_reveal()
         
@@ -1145,7 +1247,6 @@ class InconsistenciaApp(ctk.CTk):
             return display
 
         filtros_formatados = ["(nenhum filtro)"] + [format_filtro_display(f) for f in lista_inconsistencias]
-        self._inconsistencias_originais = ["(nenhum filtro)"] + lista_inconsistencias
         self._inconsistencias_visiveis = filtros_formatados
         
         self._inconsistencias_map = {}
@@ -1157,7 +1258,10 @@ class InconsistenciaApp(ctk.CTk):
                 UNIQUE_SUFFIX = f"\u200B{i}"
                 self._inconsistencias_map[visual_clean + UNIQUE_SUFFIX] = original
 
-        self._update_filter_visuals()
+        # Resetar seleção visual
+        self.filtro_temp_selecionado = "(nenhum filtro)"
+        if hasattr(self, 'btn_select_filter'):
+            self.btn_select_filter.configure(text="(nenhum filtro) ▼")
 
     def apply_filter(self) -> None:
         tipo = self.tipo_ficha_selecionado
@@ -1169,7 +1273,7 @@ class InconsistenciaApp(ctk.CTk):
             return
         
         todas_fichas = self.data_dict.get(tipo, [])
-        filtro_visivel = self.inconsistencia_menu.get()
+        filtro_visivel = self.filtro_temp_selecionado
         clean_filtro_visivel = filtro_visivel.removeprefix(self.MARKER)
         filtro_selecionado = clean_filtro_visivel
         
@@ -1186,7 +1290,6 @@ class InconsistenciaApp(ctk.CTk):
         
         self.current_index = 0
         self.show_item()
-        self._update_filter_visuals()
 
     def show_item(self) -> None:
         if not self.items:
@@ -1216,11 +1319,11 @@ class InconsistenciaApp(ctk.CTk):
             ("📝 Campos Obrigatórios", item.mandatory_fields if item.mandatory_fields else "✅ Sem inconsistências"),
             ("⚠️ Erros Estruturais", item.structural_errors if item.structural_errors else "✅ Sem inconsistências")
         ]
-        
+
         formatted_sections = []
         for title, content in sections:
             formatted_sections.append(f"{title}")
-            formatted_sections.append("━" * 50)
+            formatted_sections.append("━" * 12)
             if content.startswith("✅"): formatted_sections.append(f"{content}")
             else:
                 if ";" in content:
@@ -1230,7 +1333,7 @@ class InconsistenciaApp(ctk.CTk):
                 else:
                     formatted_sections.append(f"  • {content}")
             formatted_sections.append("")
-        
+
         return "\n".join(formatted_sections).rstrip()
 
     def _get_counter_text(self) -> str:
